@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rodízio de IAs</title>
+<style>
+body{margin:0;font-family:sans-serif;background:#111;color:#eee;display:flex;flex-direction:column;height:100dvh}
+#topo{padding:12px;background:#1a2b3c;display:flex;justify-content:space-between;align-items:center}
+#chat{flex:1;overflow-y:auto;padding:12px}
+.msg{margin:8px 0;padding:10px;border-radius:10px;white-space:pre-wrap}
+.eu{background:#2b4a6f;margin-left:20%}
+.ia{background:#2a2a2a;margin-right:10%}
+#config{display:none;padding:12px;background:#222}
+input{width:100%;box-sizing:border-box;padding:10px;margin:4px 0;border-radius:8px;border:0;font-size:16px}
+button{padding:10px 14px;border:0;border-radius:8px;background:#f5c518;font-size:16px}
+#barra{display:flex;gap:8px;padding:8px;background:#1a1a1a}
+#barra input{margin:0}
+</style>
+</head>
+<body>
+<div id="topo"><b>Rodízio de IAs</b><button onclick="alternar()">Chaves</button></div>
+<div id="config">
+  <input id="gemini" placeholder="Chave do Gemini">
+  <input id="groq" placeholder="Chave da Groq">
+  <button onclick="salvar()">Salvar</button>
+</div>
+<div id="chat"></div>
+<div id="barra">
+  <input id="texto" placeholder="Digite sua pergunta">
+  <button onclick="enviar()">Enviar</button>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const ler = k => (localStorage.getItem(k) || "").trim();
+$("gemini").value = ler("gemini");
+$("groq").value = ler("groq");
+
+function alternar() {
+  const c = $("config");
+  c.style.display = c.style.display === "block" ? "none" : "block";
+}
+function salvar() {
+  localStorage.setItem("gemini", $("gemini").value.trim());
+  localStorage.setItem("groq", $("groq").value.trim());
+  $("config").style.display = "none";
+}
+function mostrar(txt, cls) {
+  const d = document.createElement("div");
+  d.className = "msg " + cls;
+  d.textContent = txt;
+  $("chat").appendChild(d);
+  $("chat").scrollTop = $("chat").scrollHeight;
+}
+
+async function gemini(p) {
+  const k = ler("gemini");
+  if (!k) return null;
+  const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent", {
+    method: "POST",
+    headers: {"Content-Type": "application/json", "x-goog-api-key": k},
+    body: JSON.stringify({contents: [{parts: [{text: p}]}]})
+  });
+  if (!r.ok) return null;
+  const d = await r.json();
+  return d.candidates[0].content.parts[0].text;
+}
+
+async function groq(p) {
+  const k = ler("groq");
+  if (!k) return null;
+  const h = {Authorization: "Bearer " + k};
+  const m = await fetch("https://api.groq.com/openai/v1/models", {headers: h});
+  if (!m.ok) return null;
+  const nomes = (await m.json()).data.map(x => x.id)
+    .filter(n => !/whisper|guard|tts|orpheus/.test(n));
+  if (!nomes.length) return null;
+  const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST",
+    headers: {...h, "Content-Type": "application/json"},
+    body: JSON.stringify({model: nomes[0], messages: [{role: "user", content: p}]})
+  });
+  if (!r.ok) return null;
+  const d = await r.json();
+  return d.choices[0].message.content;
+}
+
+const IAS = [["Gemini", gemini], ["Groq", groq]];
+
+async function enviar() {
+  const p = $("texto").value.trim();
+  if (!p) return;
+  $("texto").value = "";
+  mostrar(p, "eu");
+  for (const [nome, fn] of IAS) {
+    try {
+      const resp = await fn(p);
+      if (resp) { mostrar("[" + nome + "] " + resp, "ia"); return; }
+    } catch (e) {}
+  }
+  mostrar("Nenhuma IA respondeu agora. Confira as chaves e a internet.", "ia");
+}
+$("texto").addEventListener("keydown", e => { if (e.key === "Enter") enviar(); });
+</script>
+</body>
+</html>
